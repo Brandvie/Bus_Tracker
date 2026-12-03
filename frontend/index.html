@@ -1,0 +1,350 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>DkIT Bus Tracker</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #f3f5f8;
+            color: #222;
+            min-height: 100vh;
+        }
+
+        header {
+            background: #003b71;
+            color: white;
+            padding: 25px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin-bottom: 8px;
+        }
+
+        main {
+            max-width: 700px;
+            margin: 35px auto;
+            padding: 15px;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            margin-bottom: 20px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+        }
+
+        h2 {
+            margin-bottom: 20px;
+            color: #003b71;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 12px 0;
+        }
+
+        .connection {
+            font-weight: bold;
+        }
+
+        .connected {
+            color: green;
+        }
+
+        .disconnected {
+            color: red;
+        }
+
+        .bus-name {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 20px;
+        }
+
+        .passenger-number {
+            font-size: 42px;
+            font-weight: bold;
+            color: #003b71;
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        .capacity {
+            text-align: center;
+            color: #666;
+        }
+
+        .progress-container {
+            background: #e5e5e5;
+            height: 15px;
+            border-radius: 20px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: #28a745;
+            transition: width 0.4s;
+        }
+
+        .crowd-status {
+            text-align: center;
+            font-size: 22px;
+            font-weight: bold;
+            padding: 12px;
+            border-radius: 8px;
+            background: #e8f5e9;
+            color: #218838;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #003b71;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 20px;
+        }
+
+        button:hover {
+            background: #00529b;
+        }
+
+        #notice {
+            text-align: center;
+            margin-top: 15px;
+            color: #555;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1>DkIT Bus Tracker</h1>
+        <p>Live Campus Bus Occupancy</p>
+    </header>
+
+    <main>
+
+        <!-- Connection Information -->
+        <section class="card">
+            <h2>Connection Status</h2>
+
+            <div class="status-row">
+                <span>Backend API</span>
+                <span id="backend-status" class="connection">
+                    Checking...
+                </span>
+            </div>
+
+            <div class="status-row">
+                <span>SQLite Database</span>
+                <span id="database-status" class="connection">
+                    Checking...
+                </span>
+            </div>
+        </section>
+
+        <!-- Bus Occupancy -->
+        <section class="card">
+
+            <h2>Bus Information</h2>
+
+            <p class="bus-name">DKIT Campus Bus</p>
+
+            <div class="passenger-number">
+                <span id="passenger-count">--</span>
+            </div>
+
+            <p class="capacity">
+                Passengers / <span id="capacity">25</span> seats
+            </p>
+
+            <div class="progress-container">
+                <div class="progress-bar" id="progress-bar"></div>
+            </div>
+
+            <div class="crowd-status" id="crowd-status">
+                Loading...
+            </div>
+
+            <div class="status-row">
+                <span>Motion Detected</span>
+                <span id="motion-status">Unknown</span>
+            </div>
+
+            <button onclick="loadBusInformation()">
+                Refresh Bus Information
+            </button>
+
+        </section>
+
+        <p id="notice"></p>
+
+    </main>
+
+    <footer>
+        <p>DkIT Bus Tracker | IoT Scrum Project</p>
+    </footer>
+
+    <script>
+        // FastAPI backend address
+        const API_URL = "http://127.0.0.1:8000";
+
+        // Bus ID
+        const BUS_ID = "DKIT_BUS_01";
+
+
+        // Check backend connection
+        async function checkBackend() {
+
+            const status = document.getElementById("backend-status");
+
+            try {
+
+                const response = await fetch(API_URL + "/");
+
+                if (!response.ok) {
+                    throw new Error("Backend unavailable");
+                }
+
+                status.textContent = "Connected";
+                status.className = "connection connected";
+
+            } catch (error) {
+
+    status.textContent = "Disconnected";
+    status.className = "connection disconnected";
+
+    console.error("Backend connection error:", error);
+}
+        }
+
+
+        // Check SQLite database connection
+        async function checkDatabase() {
+
+            const status = document.getElementById("database-status");
+
+            try {
+
+                const response = await fetch(API_URL + "/database");
+
+                const data = await response.json();
+
+                if (!response.ok ||
+                    data.message !== "SQLite connection successful") {
+                    throw new Error("Database unavailable");
+                }
+
+                status.textContent = "Connected";
+                status.className = "connection connected";
+
+            } catch (error) {
+
+    status.textContent = "Disconnected";
+    status.className = "connection disconnected";
+
+    console.error("Database connection error:", error);
+}
+        }
+
+
+        // Get bus occupancy information
+        async function loadBusInformation() {
+
+            const notice = document.getElementById("notice");
+
+            try {
+
+                notice.textContent = "Loading bus information...";
+
+                const response = await fetch(
+                    API_URL + "/api/occupancy/" + BUS_ID
+                );
+
+                if (!response.ok) {
+                    throw new Error("Could not retrieve bus information");
+                }
+
+                const data = await response.json();
+
+                const passengers = data.current_passengers ?? 0;
+                const capacity = data.capacity ?? 25;
+                const percentage = capacity > 0
+                    ? Math.min((passengers / capacity) * 100, 100)
+                    : 0;
+
+                document.getElementById("passenger-count").textContent =
+                    passengers;
+
+                document.getElementById("capacity").textContent =
+                    capacity;
+
+                document.getElementById("crowd-status").textContent =
+                    data.crowd_status ?? "Unknown";
+
+                document.getElementById("motion-status").textContent =
+                    data.motion_detected ? "Yes" : "No";
+
+                document.getElementById("progress-bar").style.width =
+                    percentage + "%";
+
+                notice.textContent = "Bus information updated successfully.";
+
+            } catch (error) {
+
+                notice.textContent =
+                    "Unable to load bus information. Check your backend API.";
+
+                console.error(error);
+
+            }
+        }
+
+
+        // Load everything when page opens
+        async function initialisePage() {
+
+            await checkBackend();
+            await checkDatabase();
+            await loadBusInformation();
+
+        }
+
+        // Refresh automatically every 5 seconds
+        initialisePage();
+
+        setInterval(initialisePage, 5000);
+
+    </script>
+
+</body>
+</html>

@@ -1,34 +1,35 @@
 
 from fastapi import FastAPI
-from database import initialize_database, client
 from fastapi.middleware.cors import CORSMiddleware
 
+from database import initialize_database, get_connection
 from routes import buses, occupancy, sensors
+
 
 app = FastAPI(
     title="DkIT Bus Tracker API",
     description="Backend API for the DkIT Bus Tracker IoT project",
     version="1.0.0"
 )
+
+
+# Allow frontend to communicate with backend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-        "http://127.0.0.1:8000",
-        "http://localhost:8000"
-    ],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+# Initialise SQLite database when backend starts
 @app.on_event("startup")
 def startup_event():
     initialize_database()
 
 
+# Backend home page
 @app.get("/")
 def home():
     return {
@@ -37,22 +38,30 @@ def home():
     }
 
 
+# Check SQLite database connection
 @app.get("/database")
 def database_status():
 
+    connection = None
+
     try:
-        client.admin.command("ping")
+        connection = get_connection()
+        connection.execute("SELECT 1")
 
         return {
-            "message": "MongoDB connection successful",
-            "database": "bus_tracker"
+            "message": "SQLite connection successful",
+            "database": "bus_tracker.db"
         }
 
     except Exception as e:
         return {
-            "message": "MongoDB connection failed",
+            "message": "SQLite connection failed",
             "error": str(e)
         }
+
+    finally:
+        if connection:
+            connection.close()
 
 
 # Register API routes

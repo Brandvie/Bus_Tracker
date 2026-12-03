@@ -1,7 +1,6 @@
 
 from fastapi import APIRouter, HTTPException
-
-from database import buses_collection
+from database import get_connection
 
 router = APIRouter(
     prefix="/api/buses",
@@ -10,25 +9,32 @@ router = APIRouter(
 
 
 @router.get("/")
-def get_all_buses():
+def get_buses():
 
-    buses = list(
-        buses_collection.find(
-            {},
-            {"_id": 0}
-        )
-    )
+    connection = get_connection()
+    cursor = connection.cursor()
 
-    return buses
+    cursor.execute("SELECT * FROM buses")
+    buses = cursor.fetchall()
+
+    connection.close()
+
+    return [dict(bus) for bus in buses]
 
 
 @router.get("/{bus_id}")
 def get_bus(bus_id: str):
 
-    bus = buses_collection.find_one(
-        {"bus_id": bus_id},
-        {"_id": 0}
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute(
+        "SELECT * FROM buses WHERE bus_id = ?",
+        (bus_id,)
     )
+
+    bus = cursor.fetchone()
+    connection.close()
 
     if bus is None:
         raise HTTPException(
@@ -36,4 +42,4 @@ def get_bus(bus_id: str):
             detail="Bus not found"
         )
 
-    return bus
+    return dict(bus)

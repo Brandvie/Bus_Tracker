@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
 
-from database import buses_collection, sensor_readings_collection
+from database import get_connection
 from models import SensorReading
 
 router = APIRouter(
@@ -11,37 +11,64 @@ router = APIRouter(
 )
 
 
+# POST receive sensor reading
 @router.post("/readings")
 def receive_sensor_reading(reading: SensorReading):
 
-    bus = buses_collection.find_one(
-        {"bus_id": reading.bus_id}
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    # Check if the bus exists
+    cursor.execute(
+        "SELECT bus_id FROM buses WHERE bus_id = ?",
+        (reading.bus_id,)
     )
 
+    bus = cursor.fetchone()
+
     if bus is None:
+        connection.close()
         raise HTTPException(
             status_code=404,
             detail="Bus not found"
         )
 
-    timestamp = datetime.now(timezone.utc)
+    timestamp = datetime.now(timezone.utc).isoformat()
 
-    sensor_data = reading.model_dump()
-    sensor_data["timestamp"] = timestamp
+    # Save sensor reading
+    cursor.execute("""
+        INSERT INTO sensor_readings (
+            bus_id,
+            sensor_id,
+            motion_detected,
+            timestamp
+        )
+        VALUES (?, ?, ?, ?)
+    """, (
+        reading.bus_id,
+        reading.sensor_id,
+        reading.motion_detected,
+        timestamp
+    ))
 
-    sensor_readings_collection.insert_one(sensor_data)
+    # Update sensor information in the buses table
+    cursor.execute("""
+        UPDATE buses
+        SET sensor_id = ?,
+            motion_detected = ?,
+            sensor_status = ?,
+            sensor_last_updated = ?
+        WHERE bus_id = ?
+    """, (
+        reading.sensor_id,
+        reading.motion_detected,
+        "Healthy",
+        timestamp,
+        reading.bus_id
+    ))
 
-    buses_collection.update_one(
-        {"bus_id": reading.bus_id},
-        {
-            "$set": {
-                "sensor_id": reading.sensor_id,
-                "motion_detected": reading.motion_detected,
-                "sensor_status": "Healthy",
-                "sensor_last_updated": timestamp
-            }
-        }
-    )
+    connection.commit()
+    connection.close()
 
     return {
         "message": "Sensor reading received successfully",
@@ -51,13 +78,24 @@ def receive_sensor_reading(reading: SensorReading):
     }
 
 
+# GET sensor status
 @router.get("/{bus_id}/status")
 def get_sensor_status(bus_id: str):
 
-    bus = buses_collection.find_one(
-        {"bus_id": bus_id},
-        {"_id": 0}
-    )
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT sensor_id,
+               sensor_status,
+               motion_detected,
+               sensor_last_updated
+        FROM buses
+        WHERE bus_id = ?
+    """, (bus_id,))
+
+    bus = cursor.fetchone()
+    connection.close()
 
     if bus is None:
         raise HTTPException(
@@ -67,8 +105,8 @@ def get_sensor_status(bus_id: str):
 
     return {
         "bus_id": bus_id,
-        "sensor_id": bus.get("sensor_id", "MOTION_01"),
-        "sensor_status": bus.get("sensor_status", "Not connected"),
-        "motion_detected": bus.get("motion_detected", False),
-        "last_updated": bus.get("sensor_last_updated")
+        "sensor_id": bus["sensor_id"] or "MOTION_01",
+        "sensor_status": bus["sensor_status"] or "Not connected",
+        "motion_detected": bool(bus["motion_detected"]),
+        "last_updated": bus["sensor_last_updated"]
     }

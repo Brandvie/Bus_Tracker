@@ -2,13 +2,8 @@
 from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
 
-from database import ( 
-    buses_collection, 
-    occupancy_collection)
-from models import (
-    MovementRequest,
-    PassengerCountRequest
-)
+from database import get_connection
+from models import MovementRequest, PassengerCountRequest
 from occupancy import (
     calculate_crowd_status,
     calculate_passenger_count
@@ -19,70 +14,105 @@ router = APIRouter(
     tags=["Occupancy"]
 )
 
-def update_bus_occupancy(bus_id, new_count, motion_detected):
-    bus = buses_collection.find_one(
-        {"bus_id": bus_id}
-    )
 
-    if bus is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Bus not found"
+# Update bus occupancy and save history
+def update_bus_occupancy(bus_id, new_count, motion_detected):
+
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM buses WHERE bus_id = ?",
+            (bus_id,)
         )
 
-    capacity = bus["capacity"]
+        bus = cursor.fetchone()
 
-    new_count = max(0, min(new_count, capacity))
+        if bus is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Bus not found"
+            )
 
-    crowd_status = calculate_crowd_status(new_count)
+        capacity = bus["capacity"]
 
-    buses_collection.update_one(
-        {"bus_id": bus_id},
-        {
-            "$set": {
-                "current_passengers": new_count,
-                "crowd_status": crowd_status,
-                "motion_detected": motion_detected,
-                "updated_at": datetime.now(timezone.utc)
-            }
+        # Keep passenger count between 0 and bus capacity
+        new_count = max(0, min(new_count, capacity))
+
+        crowd_status = calculate_crowd_status(new_count)
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+        # Update bus information
+        cursor.execute("""
+            UPDATE buses
+            SET current_passengers = ?,
+                crowd_status = ?,
+                motion_detected = ?
+            WHERE bus_id = ?
+        """, (
+            new_count,
+            crowd_status,
+            motion_detected,
+            bus_id
+        ))
+
+        # Save occupancy history
+        cursor.execute("""
+            INSERT INTO occupancy (
+                bus_id,
+                current_passengers,
+                crowd_status,
+                timestamp
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            bus_id,
+            new_count,
+            crowd_status,
+            timestamp
+        ))
+
+        connection.commit()
+
+        return {
+            "bus_id": bus_id,
+            "current_passengers": new_count,
+            "capacity": capacity,
+            "crowd_status": crowd_status,
+            "motion_detected": motion_detected
         }
-    )
 
-    # Save occupancy history
-    occupancy_collection.insert_one({
-        "bus_id": bus_id,
-        "current_passengers": new_count,
-        "capacity": capacity,
-        "crowd_status": crowd_status,
-        "motion_detected": motion_detected,
-        "timestamp": datetime.now(timezone.utc)
-    })
-
-    return {
-        "bus_id": bus_id,
-        "current_passengers": new_count,
-        "capacity": capacity,
-        "crowd_status": crowd_status,
-        "motion_detected": motion_detected
-    }
+    finally:
+        connection.close()
 
 
 # GET current occupancy
 @router.get("/{bus_id}")
 def get_occupancy(bus_id: str):
 
-    bus = buses_collection.find_one(
-        {"bus_id": bus_id},
-        {"_id": 0}
-    )
+    connection = get_connection()
+    cursor = connection.cursor()
 
-    if bus is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Bus not found"
+    try:
+        cursor.execute(
+            "SELECT * FROM buses WHERE bus_id = ?",
+            (bus_id,)
         )
 
-    return bus
+        bus = cursor.fetchone()
+
+        if bus is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Bus not found"
+            )
+
+        return dict(bus)
+
+    finally:
+        connection.close()
 
 
 # POST passenger movement
@@ -92,17 +122,27 @@ def update_movement(
     request: MovementRequest
 ):
 
-    bus = buses_collection.find_one(
-        {"bus_id": bus_id}
-    )
+    connection = get_connection()
+    cursor = connection.cursor()
 
-    if bus is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Bus not found"
+    try:
+        cursor.execute(
+            "SELECT current_passengers FROM buses WHERE bus_id = ?",
+            (bus_id,)
         )
 
-    current = bus["current_passengers"]
+        bus = cursor.fetchone()
+
+        if bus is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Bus not found"
+            )
+
+        current = bus["current_passengers"]
+
+    finally:
+        connection.close()
 
     new_count = calculate_passenger_count(
         current,
