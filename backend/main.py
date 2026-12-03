@@ -1,9 +1,8 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
 from database import initialize_database, get_connection
-from routes import buses, occupancy, sensors
+from routes import buses, occupancy, sensors, schedule, locations
 
 
 app = FastAPI(
@@ -68,3 +67,5 @@ def database_status():
 app.include_router(buses.router)
 app.include_router(occupancy.router)
 app.include_router(sensors.router)
+app.include_router(schedule.router)
+app.include_router(locations.router)

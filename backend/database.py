@@ -67,6 +67,168 @@ def initialize_database():
             )
         """)
 
+        # Campus shuttle stops
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS shuttle_stops (
+                stop_id TEXT PRIMARY KEY,
+                stop_name TEXT NOT NULL,
+                address TEXT,
+                latitude REAL,
+                longitude REAL,
+                description TEXT
+            )
+        """)
+
+        # Shuttle timetable
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS shuttle_timetable (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                departure_time TEXT NOT NULL,
+                origin_stop_id TEXT NOT NULL,
+                destination_stop_id TEXT NOT NULL,
+                via_stop_ids TEXT,
+                route_note TEXT,
+                active BOOLEAN DEFAULT 1
+            )
+        """)
+
+        # Insert campus stops without duplicating existing records
+        stops = [
+            (
+                "train_station",
+                "Dundalk Train Station",
+                "Demesne, Dundalk, Co. Louth, Ireland",
+                None, None,
+                "Dundalk railway station"
+            ),
+            (
+                "main_reception",
+                "DkIT Main Reception",
+                "Dr. T.K. Whitaker Building, DkIT, Dundalk, Ireland",
+                None, None,
+                "Main campus reception"
+            ),
+            (
+                "dkit_sport",
+                "DkIT Sport",
+                "Inner Relief Road, Dundalk, Co. Louth, Ireland",
+                None, None,
+                "DkIT Sport building"
+            ),
+            (
+                "hoeys_lane",
+                "Hoey's Lane Entrance",
+                "Hoey's Lane Entrance, DkIT, Dundalk, Ireland",
+                None, None,
+                "Campus entrance"
+            ),
+            (
+                "main_campus",
+                "DkIT Main Campus",
+                "Dundalk Institute of Technology, Dublin Road, Dundalk, Ireland",
+                None, None,
+                "Main campus"
+            )
+        ]
+
+        cursor.executemany("""
+            INSERT OR IGNORE INTO shuttle_stops (
+                stop_id, stop_name, address,
+                latitude, longitude, description
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, stops)
+
+        # Insert the 21 timetable departures only once
+        timetable = [
+            ("08:25", "train_station", "main_campus",
+             '["hoeys_lane", "dkit_sport"]',
+             "Drop off at Hoey's Lane entrance and proceeds to DkIT Sport"),
+
+            ("08:45", "dkit_sport", "main_campus",
+             None, None),
+
+            ("09:05", "dkit_sport", "main_campus",
+             None, None),
+
+            ("09:20", "dkit_sport", "main_campus",
+             None, None),
+
+            ("09:30", "main_reception", "dkit_sport",
+             None, None),
+
+            ("09:45", "dkit_sport", "main_campus",
+             '["hoeys_lane", "train_station"]',
+             "Drop off at Hoey's Lane entrance and proceeds to Dundalk Train Station"),
+
+            ("10:00", "train_station", "main_campus",
+             None, None),
+
+            ("10:45", "dkit_sport", "main_campus",
+             None, None),
+
+            ("11:00", "main_reception", "dkit_sport",
+             None, None),
+
+            ("12:30", "main_reception", "dkit_sport",
+             None, None),
+
+            ("12:45", "dkit_sport", "main_campus",
+             None, None),
+
+            ("13:00", "main_reception", "dkit_sport",
+             None, None),
+
+            ("13:15", "dkit_sport", "main_campus",
+             None, None),
+
+            ("13:30", "main_reception", "dkit_sport",
+             None, None),
+
+            ("13:45", "dkit_sport", "main_campus",
+             None, None),
+
+            ("14:00", "main_reception", "dkit_sport",
+             None, None),
+
+            ("14:15", "dkit_sport", "main_campus",
+             None, None),
+
+            ("16:05", "main_reception", "dkit_sport",
+             None, None),
+
+            ("16:15", "dkit_sport", "main_campus",
+             None, None),
+
+            ("16:30", "main_reception", "train_station",
+             None, None),
+
+            ("17:10", "main_reception", "train_station",
+             '["dkit_sport"]',
+             "Via DkIT Sport")
+        ]
+
+        cursor.executemany("""
+            INSERT INTO shuttle_timetable (
+                departure_time,
+                origin_stop_id,
+                destination_stop_id,
+                via_stop_ids,
+                route_note
+            )
+            SELECT ?, ?, ?, ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM shuttle_timetable
+                WHERE departure_time = ?
+                  AND origin_stop_id = ?
+                  AND destination_stop_id = ?
+            )
+        """, [
+            (*row, row[0], row[1], row[2])
+            for row in timetable
+        ])
+
         # Add new sensor fields to existing buses table
         add_missing_columns(cursor, "buses", {
             "sensor_id": "TEXT",

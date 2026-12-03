@@ -1,6 +1,7 @@
 
-from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Query
 
 from database import get_connection
 from models import MovementRequest, PassengerCountRequest
@@ -15,15 +16,16 @@ router = APIRouter(
 )
 
 
-# Update bus occupancy and save history
+# Update passenger count and save the history
 def update_bus_occupancy(bus_id, new_count, motion_detected):
 
     connection = get_connection()
-    cursor = connection.cursor()
 
     try:
+        cursor = connection.cursor()
+
         cursor.execute(
-            "SELECT * FROM buses WHERE bus_id = ?",
+            "SELECT capacity FROM buses WHERE bus_id = ?",
             (bus_id,)
         )
 
@@ -37,14 +39,13 @@ def update_bus_occupancy(bus_id, new_count, motion_detected):
 
         capacity = bus["capacity"]
 
-        # Keep passenger count between 0 and bus capacity
+        # Keep count within the bus capacity
         new_count = max(0, min(new_count, capacity))
 
         crowd_status = calculate_crowd_status(new_count)
 
         timestamp = datetime.now(timezone.utc).isoformat()
 
-        # Update bus information
         cursor.execute("""
             UPDATE buses
             SET current_passengers = ?,
@@ -58,7 +59,6 @@ def update_bus_occupancy(bus_id, new_count, motion_detected):
             bus_id
         ))
 
-        # Save occupancy history
         cursor.execute("""
             INSERT INTO occupancy (
                 bus_id,
@@ -77,25 +77,28 @@ def update_bus_occupancy(bus_id, new_count, motion_detected):
         connection.commit()
 
         return {
+            "message": "Occupancy updated successfully",
             "bus_id": bus_id,
             "current_passengers": new_count,
             "capacity": capacity,
             "crowd_status": crowd_status,
-            "motion_detected": motion_detected
+            "motion_detected": motion_detected,
+            "timestamp": timestamp
         }
 
     finally:
         connection.close()
 
 
-# GET current occupancy
+# GET current bus occupancy
 @router.get("/{bus_id}")
 def get_occupancy(bus_id: str):
 
     connection = get_connection()
-    cursor = connection.cursor()
 
     try:
+        cursor = connection.cursor()
+
         cursor.execute(
             "SELECT * FROM buses WHERE bus_id = ?",
             (bus_id,)
@@ -115,7 +118,7 @@ def get_occupancy(bus_id: str):
         connection.close()
 
 
-# POST passenger movement
+# POST passengers entering or leaving
 @router.post("/{bus_id}/movement")
 def update_movement(
     bus_id: str,
@@ -123,13 +126,15 @@ def update_movement(
 ):
 
     connection = get_connection()
-    cursor = connection.cursor()
 
     try:
-        cursor.execute(
-            "SELECT current_passengers, capacity FROM buses WHERE bus_id = ?",
-            (bus_id,)
-        )
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT current_passengers, capacity
+            FROM buses
+            WHERE bus_id = ?
+        """, (bus_id,))
 
         bus = cursor.fetchone()
 
@@ -149,7 +154,7 @@ def update_movement(
         current,
         request.direction,
         request.quantity,
-        capacity 
+        capacity
     )
 
     return update_bus_occupancy(
@@ -182,3 +187,52 @@ def reset_occupancy(bus_id: str):
         0,
         False
     )
+
+
+# GET previous occupancy records
+@router.get("/{bus_id}/history")
+def get_occupancy_history(
+    bus_id: str,
+    limit: int = Query(default=20, ge=1, le=100)
+):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "SELECT bus_id FROM buses WHERE bus_id = ?",
+            (bus_id,)
+        )
+
+        bus = cursor.fetchone()
+
+        if bus is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Bus not found"
+            )
+
+        cursor.execute("""
+            SELECT id,
+                   bus_id,
+                   current_passengers,
+                   crowd_status,
+                   timestamp
+            FROM occupancy
+            WHERE bus_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+        """, (bus_id, limit))
+
+        records = cursor.fetchall()
+
+        return {
+            "bus_id": bus_id,
+            "total_returned": len(records),
+            "history": [dict(record) for record in records]
+        }
+
+    finally:
+        connection.close()
