@@ -34,8 +34,8 @@
         }
 
         main {
-            max-width: 700px;
-            margin: 35px auto;
+            max-width: 1100px;
+            margin: 30px auto;
             padding: 15px;
         }
 
@@ -114,20 +114,65 @@
             color: #218838;
         }
 
-        button {
+        button, select {
             width: 100%;
             padding: 14px;
-            background: #003b71;
-            color: white;
             border: none;
             border-radius: 8px;
-            cursor: pointer;
             font-size: 16px;
-            margin-top: 20px;
+            margin-top: 15px;
+        }
+
+        button {
+            background: #003b71;
+            color: white;
+            cursor: pointer;
         }
 
         button:hover {
             background: #00529b;
+        }
+
+        select {
+            border: 1px solid #ccc;
+            background: white;
+        }
+
+        #map {
+            width: 100%;
+            height: 480px;
+            border-radius: 10px;
+            background: #e5e5e5;
+        }
+
+        .map-note {
+            margin-top: 12px;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .stop-list {
+            margin-top: 15px;
+        }
+
+        .stop-item {
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .stop-item:last-child {
+            border-bottom: none;
+        }
+
+        .stop-item strong {
+            color: #003b71;
+        }
+
+        .route-information {
+            background: #f3f5f8;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
         }
 
         #notice {
@@ -141,6 +186,16 @@
             padding: 20px;
             color: #777;
         }
+
+        @media (max-width: 600px) {
+            #map {
+                height: 350px;
+            }
+
+            .card {
+                padding: 18px;
+            }
+        }
     </style>
 </head>
 
@@ -148,13 +203,14 @@
 
     <header>
         <h1>DkIT Bus Tracker</h1>
-        <p>Live Campus Bus Occupancy</p>
+        <p>Campus Shuttle Information</p>
     </header>
 
     <main>
 
-        <!-- Connection Information -->
+        <!-- CONNECTION STATUS -->
         <section class="card">
+
             <h2>Connection Status</h2>
 
             <div class="status-row">
@@ -170,9 +226,11 @@
                     Checking...
                 </span>
             </div>
+
         </section>
 
-        <!-- Bus Occupancy -->
+
+        <!-- BUS INFORMATION -->
         <section class="card">
 
             <h2>Bus Information</h2>
@@ -200,9 +258,55 @@
                 <span id="motion-status">Unknown</span>
             </div>
 
+            <div class="status-row">
+                <span>Bus ID</span>
+                <span>DKIT_BUS_01</span>
+            </div>
+
             <button onclick="loadBusInformation()">
                 Refresh Bus Information
             </button>
+
+        </section>
+
+
+        <!-- SHUTTLE TIMETABLE -->
+        <section class="card">
+
+            <h2>Shuttle Timetable</h2>
+
+            <p>Select a departure to view its route on the map.</p>
+
+            <select id="departure-select">
+                <option value="">Loading departures...</option>
+            </select>
+
+            <button onclick="showSelectedRoute()">
+                Show Selected Route
+            </button>
+
+            <div class="route-information" id="route-information">
+                Select a departure to see its route information.
+            </div>
+
+        </section>
+
+
+        <!-- CAMPUS MAP -->
+        <section class="card">
+
+            <h2>DkIT Shuttle Map</h2>
+
+            <div id="map"></div>
+
+            <p class="map-note">
+                Map displays the shuttle stops and selected scheduled route.
+                It does not show the live geographical position of the bus.
+            </p>
+
+            <div class="stop-list" id="stop-list">
+                Loading campus stops...
+            </div>
 
         </section>
 
@@ -214,18 +318,54 @@
         <p>DkIT Bus Tracker | IoT Scrum Project</p>
     </footer>
 
+
     <script>
-        // FastAPI backend address
+
+        // =====================================
+        // API SETTINGS
+        // =====================================
+
         const API_URL = "http://127.0.0.1:8000";
 
-        // Bus ID
         const BUS_ID = "DKIT_BUS_01";
 
 
-        // Check backend connection
+        // =====================================
+        // MAP VARIABLES
+        // =====================================
+
+        let map;
+
+        let geocoder;
+
+        let directionsService;
+
+        let directionsRenderer;
+
+        let campusStops = [];
+
+        let stopMarkers = [];
+
+        let timetable = [];
+
+        let mapReady = false;
+
+
+        // Default map centre: DkIT campus
+        const DKIT_LOCATION = {
+            lat: 53.9835,
+            lng: -6.3954
+        };
+
+
+        // =====================================
+        // BACKEND CONNECTION
+        // =====================================
+
         async function checkBackend() {
 
-            const status = document.getElementById("backend-status");
+            const status =
+                document.getElementById("backend-status");
 
             try {
 
@@ -236,114 +376,654 @@
                 }
 
                 status.textContent = "Connected";
-                status.className = "connection connected";
+
+                status.className =
+                    "connection connected";
 
             } catch (error) {
 
-    status.textContent = "Disconnected";
-    status.className = "connection disconnected";
+                status.textContent = "Disconnected";
 
-    console.error("Backend connection error:", error);
-}
+                status.className =
+                    "connection disconnected";
+
+                console.error(error);
+            }
         }
 
 
-        // Check SQLite database connection
+        // =====================================
+        // DATABASE CONNECTION
+        // =====================================
+
         async function checkDatabase() {
 
-            const status = document.getElementById("database-status");
+            const status =
+                document.getElementById("database-status");
 
             try {
 
-                const response = await fetch(API_URL + "/database");
+                const response =
+                    await fetch(API_URL + "/database");
 
                 const data = await response.json();
 
                 if (!response.ok ||
-                    data.message !== "SQLite connection successful") {
+                    data.message !==
+                    "SQLite connection successful") {
+
                     throw new Error("Database unavailable");
                 }
 
                 status.textContent = "Connected";
-                status.className = "connection connected";
+
+                status.className =
+                    "connection connected";
 
             } catch (error) {
 
-    status.textContent = "Disconnected";
-    status.className = "connection disconnected";
+                status.textContent = "Disconnected";
 
-    console.error("Database connection error:", error);
-}
+                status.className =
+                    "connection disconnected";
+
+                console.error(error);
+            }
         }
 
 
-        // Get bus occupancy information
+        // =====================================
+        // BUS OCCUPANCY
+        // =====================================
+
         async function loadBusInformation() {
 
-            const notice = document.getElementById("notice");
+            const notice =
+                document.getElementById("notice");
 
             try {
-
-                notice.textContent = "Loading bus information...";
 
                 const response = await fetch(
                     API_URL + "/api/occupancy/" + BUS_ID
                 );
 
                 if (!response.ok) {
-                    throw new Error("Could not retrieve bus information");
+                    throw new Error(
+                        "Could not retrieve bus information"
+                    );
                 }
 
                 const data = await response.json();
 
-                const passengers = data.current_passengers ?? 0;
-                const capacity = data.capacity ?? 25;
+                const passengers =
+                    data.current_passengers ?? 0;
+
+                const capacity =
+                    data.capacity ?? 25;
+
                 const percentage = capacity > 0
-                    ? Math.min((passengers / capacity) * 100, 100)
+                    ? Math.min(
+                        (passengers / capacity) * 100,
+                        100
+                    )
                     : 0;
 
-                document.getElementById("passenger-count").textContent =
-                    passengers;
+                document.getElementById(
+                    "passenger-count"
+                ).textContent = passengers;
 
-                document.getElementById("capacity").textContent =
-                    capacity;
+                document.getElementById(
+                    "capacity"
+                ).textContent = capacity;
 
-                document.getElementById("crowd-status").textContent =
+                document.getElementById(
+                    "crowd-status"
+                ).textContent =
                     data.crowd_status ?? "Unknown";
 
-                document.getElementById("motion-status").textContent =
+                document.getElementById(
+                    "motion-status"
+                ).textContent =
                     data.motion_detected ? "Yes" : "No";
 
-                document.getElementById("progress-bar").style.width =
-                    percentage + "%";
+                document.getElementById(
+                    "progress-bar"
+                ).style.width = percentage + "%";
 
-                notice.textContent = "Bus information updated successfully.";
+                notice.textContent =
+                    "Bus information updated successfully.";
 
             } catch (error) {
 
                 notice.textContent =
-                    "Unable to load bus information. Check your backend API.";
+                    "Unable to load bus information.";
 
                 console.error(error);
-
             }
         }
 
 
-        // Load everything when page opens
+        // =====================================
+        // LOAD GOOGLE MAP
+        // =====================================
+
+        function initMap() {
+
+            map = new google.maps.Map(
+                document.getElementById("map"),
+                {
+                    center: DKIT_LOCATION,
+                    zoom: 15,
+                    mapTypeControl: true,
+                    streetViewControl: false,
+                    fullscreenControl: true
+                }
+            );
+
+            geocoder = new google.maps.Geocoder();
+
+            directionsService =
+                new google.maps.DirectionsService();
+
+            directionsRenderer =
+                new google.maps.DirectionsRenderer({
+                    map: map,
+                    suppressMarkers: true,
+                    preserveViewport: false
+                });
+
+            mapReady = true;
+
+            console.log("Google Map loaded.");
+
+            loadCampusStops();
+        }
+
+
+        // =====================================
+        // LOAD CAMPUS STOPS FROM API
+        // =====================================
+
+        async function loadCampusStops() {
+
+            try {
+
+                const response = await fetch(
+                    API_URL + "/api/locations/stops"
+                );
+
+                if (!response.ok) {
+                    throw new Error("Could not load campus stops");
+                }
+
+                const data = await response.json();
+
+                campusStops = data.stops;
+
+                displayStopList();
+
+                // Place markers using stop addresses
+                for (const stop of campusStops) {
+
+                    await addStopMarker(stop);
+                }
+
+                console.log(
+                    "Campus stops loaded:",
+                    campusStops.length
+                );
+                console.log(
+    "Markers successfully created:",
+    stopMarkers.length
+);
+
+            } catch (error) {
+
+                document.getElementById(
+                    "stop-list"
+                ).textContent =
+                    "Unable to load campus stops.";
+
+                console.error(error);
+            }
+        }
+
+
+        // =====================================
+        // GEOCODE ADDRESS AND ADD MAP MARKER
+        // =====================================
+
+
+function addStopMarker(stop) {
+
+    return new Promise((resolve) => {
+
+        // Use the stop address to find its position
+        geocoder.geocode(
+            {
+                address: stop.address + ", Dundalk, Ireland"
+            },
+
+            function(results, status) {
+
+                if (status === "OK" && results.length > 0) {
+
+                    const position =
+                        results[0].geometry.location;
+
+                    // Create marker
+                    const marker = new google.maps.Marker({
+                        map: map,
+                        position: position,
+                        title: stop.stop_name
+                    });
+
+                    // Information displayed when marker is clicked
+                    const infoWindow = new google.maps.InfoWindow({
+                        content: `
+                            <div style="padding:10px">
+                                <h3>${escapeHTML(stop.stop_name)}</h3>
+                                <p>${escapeHTML(stop.address || "")}</p>
+                            </div>
+                        `
+                    });
+
+                    marker.addListener("click", function() {
+
+                        infoWindow.open({
+                            map: map,
+                            anchor: marker
+                        });
+
+                    });
+
+                    stopMarkers.push({
+                        stop_id: stop.stop_id,
+                        marker: marker,
+                        position: position
+                    });
+
+                    console.log(
+                        "Marker created:",
+                        stop.stop_name,
+                        position.toString()
+                    );
+
+                } else {
+
+                    console.error(
+                        "Marker failed:",
+                        stop.stop_name,
+                        "Status:",
+                        status
+                    );
+
+                }
+
+                resolve();
+
+            }
+        );
+
+    });
+}
+
+
+        // =====================================
+        // DISPLAY CAMPUS STOP LIST
+        // =====================================
+
+        function displayStopList() {
+
+            const container =
+                document.getElementById("stop-list");
+
+            container.innerHTML = "<h3>Campus Stops</h3>";
+
+            campusStops.forEach(function(stop) {
+
+                const item =
+                    document.createElement("div");
+
+                item.className = "stop-item";
+
+                const name =
+                    document.createElement("strong");
+
+                name.textContent = stop.stop_name;
+
+                const address =
+                    document.createElement("p");
+
+                address.textContent = stop.address || "";
+
+                item.appendChild(name);
+
+                item.appendChild(address);
+
+                container.appendChild(item);
+            });
+        }
+
+
+        // =====================================
+        // LOAD TIMETABLE
+        // =====================================
+
+        async function loadTimetable() {
+
+            const select =
+                document.getElementById("departure-select");
+
+            try {
+
+                const response = await fetch(
+                    API_URL + "/api/schedule/"
+                );
+
+                if (!response.ok) {
+                    throw new Error("Could not load timetable");
+                }
+
+                const data = await response.json();
+
+                timetable = data.departures;
+
+                select.innerHTML = "";
+
+                timetable.forEach(function(departure) {
+
+                    const option =
+                        document.createElement("option");
+
+                    option.value = departure.id;
+
+                    option.textContent =
+                        departure.departure_time +
+                        " - " +
+                        departure.origin_name +
+                        " to " +
+                        departure.destination_name;
+
+                    select.appendChild(option);
+                });
+
+                if (timetable.length === 0) {
+
+                    select.innerHTML =
+                        '<option value="">No departures available</option>';
+                }
+
+            } catch (error) {
+
+                select.innerHTML =
+                    '<option value="">Unable to load timetable</option>';
+
+                console.error(error);
+            }
+        }
+
+
+        // =====================================
+        // SHOW SELECTED ROUTE
+        // =====================================
+
+        async function showSelectedRoute() {
+
+            const select =
+                document.getElementById("departure-select");
+
+            const departureId = select.value;
+
+            const information =
+                document.getElementById("route-information");
+
+            if (!departureId) {
+
+                information.textContent =
+                    "Please select a departure.";
+
+                return;
+            }
+
+            if (!mapReady) {
+
+                information.textContent =
+                    "The Google Map is not ready yet.";
+
+                return;
+            }
+
+            try {
+
+                information.textContent =
+                    "Loading selected route...";
+
+                const response = await fetch(
+                    API_URL +
+                    "/api/schedule/" +
+                    departureId +
+                    "/route"
+                );
+
+                if (!response.ok) {
+                    throw new Error("Could not load selected route");
+                }
+
+                const route = await response.json();
+
+                const routeStops = route.stops;
+
+                if (routeStops.length < 2) {
+                    throw new Error("Route needs at least two stops");
+                }
+
+                const positions = [];
+
+                // Find the positions of each stop
+                for (const stop of routeStops) {
+
+                    const found = stopMarkers.find(
+                        item => item.stop_id === stop.stop_id
+                    );
+
+                    if (!found) {
+
+                        throw new Error(
+                            "Map position missing for " +
+                            stop.stop_name
+                        );
+                    }
+
+                    positions.push({
+                        stop: stop,
+                        position: found.position
+                    });
+                }
+
+                // Create route waypoints
+                const waypoints = positions
+                    .slice(1, -1)
+                    .map(function(item) {
+
+                        return {
+                            location: item.position,
+                            stopover: true
+                        };
+                    });
+
+                const request = {
+
+                    origin: positions[0].position,
+
+                    destination:
+                        positions[positions.length - 1].position,
+
+                    waypoints: waypoints,
+
+                    optimizeWaypoints: false,
+
+                    travelMode:
+                        google.maps.TravelMode.DRIVING
+                };
+
+                // Ask Google Maps for directions
+                directionsService.route(
+                    request,
+
+                    function(result, status) {
+
+                        if (status === "OK") {
+
+                            directionsRenderer.setDirections(result);
+
+                            displayRouteInformation(route);
+
+                        } else {
+
+                            information.textContent =
+                                "Could not display route: " + status;
+
+                            console.error(
+                                "Directions error:",
+                                status
+                            );
+                        }
+                    }
+                );
+
+            } catch (error) {
+
+    information.textContent =
+        "Route error: " + error.message;
+
+    console.error("Route error:", error);
+}
+        }
+
+
+        // =====================================
+        // DISPLAY ROUTE INFORMATION
+        // =====================================
+
+        function displayRouteInformation(route) {
+
+            const information =
+                document.getElementById("route-information");
+
+            information.innerHTML = "";
+
+            const heading =
+                document.createElement("h3");
+
+            heading.textContent =
+                "Departure: " + route.departure_time;
+
+            information.appendChild(heading);
+
+            const count =
+                document.createElement("p");
+
+            count.textContent =
+                "Total stops: " + route.total_stops;
+
+            information.appendChild(count);
+
+            const list =
+                document.createElement("ol");
+
+            route.stops.forEach(function(stop) {
+
+                const item =
+                    document.createElement("li");
+
+                item.textContent = stop.stop_name;
+
+                item.style.margin = "10px 0";
+
+                list.appendChild(item);
+            });
+
+            information.appendChild(list);
+
+            if (route.route_note) {
+
+                const note =
+                    document.createElement("p");
+
+                note.textContent =
+                    "Note: " + route.route_note;
+
+                note.style.marginTop = "12px";
+
+                information.appendChild(note);
+            }
+        }
+
+
+        // =====================================
+        // SAFE HTML TEXT
+        // =====================================
+
+        function escapeHTML(value) {
+
+            return String(value).replace(
+                /[&<>"']/g,
+                function(character) {
+
+                    const characters = {
+                        "&": "&amp;",
+                        "<": "&lt;",
+                        ">": "&gt;",
+                        '"': "&quot;",
+                        "'": "&#39;"
+                    };
+
+                    return characters[character];
+                }
+            );
+        }
+
+
+        // =====================================
+        // INITIALISE WEBSITE
+        // =====================================
+
         async function initialisePage() {
 
             await checkBackend();
+
             await checkDatabase();
+
             await loadBusInformation();
 
+            await loadTimetable();
         }
 
-        // Refresh automatically every 5 seconds
+
         initialisePage();
 
-        setInterval(initialisePage, 5000);
+        // Refresh occupancy and connection information
+        setInterval(async function() {
 
+            await checkBackend();
+
+            await checkDatabase();
+
+            await loadBusInformation();
+
+        }, 5000);
+
+    </script>
+
+
+    <!-- GOOGLE MAPS JAVASCRIPT API -->
+    <!-- Replace YOUR_GOOGLE_MAPS_API_KEY with your restricted key -->
+
+    <script
+        async
+        defer
+        src="https://maps.googleapis.com/maps/api/js?key=AIzaSyA1PF55CrcTDMuMvjkimsWT9zclZGF1XsU&callback=initMap">
     </script>
 
 </body>

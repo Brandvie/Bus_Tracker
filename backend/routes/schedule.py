@@ -3,7 +3,6 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
-
 from database import get_connection
 
 router = APIRouter(
@@ -12,26 +11,18 @@ router = APIRouter(
 )
 
 
-# Get the complete shuttle timetable
 @router.get("/")
 def get_timetable():
-
     connection = get_connection()
 
     try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
+        rows = connection.execute("""
             SELECT
-                t.id,
-                t.departure_time,
-                t.origin_stop_id,
+                t.*,
                 origin.stop_name AS origin_name,
-                t.destination_stop_id,
+                origin.address AS origin_address,
                 destination.stop_name AS destination_name,
-                t.via_stop_ids,
-                t.route_note,
-                t.active
+                destination.address AS destination_address
             FROM shuttle_timetable t
             JOIN shuttle_stops origin
                 ON t.origin_stop_id = origin.stop_id
@@ -39,11 +30,11 @@ def get_timetable():
                 ON t.destination_stop_id = destination.stop_id
             WHERE t.active = 1
             ORDER BY t.departure_time
-        """)
+        """).fetchall()
 
         departures = []
 
-        for row in cursor.fetchall():
+        for row in rows:
             departure = dict(row)
 
             if departure["via_stop_ids"]:
@@ -64,56 +55,33 @@ def get_timetable():
         connection.close()
 
 
-# Get the next scheduled shuttle departure
 @router.get("/next")
 def get_next_departure():
-
     connection = get_connection()
 
     try:
-        cursor = connection.cursor()
+        rows = connection.execute("""
+            SELECT *
+            FROM shuttle_timetable
+            WHERE active = 1
+            ORDER BY departure_time
+        """).fetchall()
 
-        cursor.execute("""
-            SELECT
-                t.id,
-                t.departure_time,
-                t.origin_stop_id,
-                origin.stop_name AS origin_name,
-                t.destination_stop_id,
-                destination.stop_name AS destination_name,
-                t.via_stop_ids,
-                t.route_note
-            FROM shuttle_timetable t
-            JOIN shuttle_stops origin
-                ON t.origin_stop_id = origin.stop_id
-            JOIN shuttle_stops destination
-                ON t.destination_stop_id = destination.stop_id
-            WHERE t.active = 1
-            ORDER BY t.departure_time
-        """)
-
-        departures = [dict(row) for row in cursor.fetchall()]
-
-        if not departures:
-            raise HTTPException(
-                status_code=404,
-                detail="No shuttle departures found"
-            )
+        if not rows:
+            return {"message": "No departures available"}
 
         current_time = datetime.now().strftime("%H:%M")
 
-        next_departure = next(
-            (
-                departure for departure in departures
-                if departure["departure_time"] >= current_time
-            ),
-            None
-        )
-
+        next_departure = None
         next_day = False
 
+        for row in rows:
+            if row["departure_time"] >= current_time:
+                next_departure = dict(row)
+                break
+
         if next_departure is None:
-            next_departure = departures[0]
+            next_departure = dict(rows[0])
             next_day = True
 
         if next_departure["via_stop_ids"]:
@@ -126,7 +94,73 @@ def get_next_departure():
         return {
             "next_departure": next_departure,
             "next_day": next_day,
-            "checked_at": datetime.now().isoformat()
+            "checked_at": current_time
+        }
+
+    finally:
+        connection.close()
+
+
+@router.get("/{departure_id}/route")
+def get_departure_route(departure_id: int):
+    connection = get_connection()
+
+    try:
+        departure = connection.execute("""
+            SELECT *
+            FROM shuttle_timetable
+            WHERE id = ? AND active = 1
+        """, (departure_id,)).fetchone()
+
+        if departure is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Departure not found"
+            )
+
+        departure = dict(departure)
+
+        if departure["via_stop_ids"]:
+            via_stop_ids = json.loads(departure["via_stop_ids"])
+        else:
+            via_stop_ids = []
+
+        # Build the ordered list of stops:
+        # origin -> via stops -> destination
+        ordered_stop_ids = [
+            departure["origin_stop_id"]
+        ]
+
+        ordered_stop_ids.extend(via_stop_ids)
+
+        ordered_stop_ids.append(
+            departure["destination_stop_id"]
+        )
+
+        route_stops = []
+
+        for stop_id in ordered_stop_ids:
+            stop = connection.execute("""
+                SELECT stop_id, stop_name, address,
+                       latitude, longitude, description
+                FROM shuttle_stops
+                WHERE stop_id = ?
+            """, (stop_id,)).fetchone()
+
+            if stop is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Stop not found: {stop_id}"
+                )
+
+            route_stops.append(dict(stop))
+
+        return {
+            "departure_id": departure["id"],
+            "departure_time": departure["departure_time"],
+            "route_note": departure["route_note"],
+            "total_stops": len(route_stops),
+            "stops": route_stops
         }
 
     finally:
