@@ -127,7 +127,7 @@ def update_movement(
 
     try:
         cursor.execute(
-            "SELECT current_passengers FROM buses WHERE bus_id = ?",
+            "SELECT current_passengers, capacity FROM buses WHERE bus_id = ?",
             (bus_id,)
         )
 
@@ -140,6 +140,7 @@ def update_movement(
             )
 
         current = bus["current_passengers"]
+        capacity = bus["capacity"]
 
     finally:
         connection.close()
@@ -147,7 +148,8 @@ def update_movement(
     new_count = calculate_passenger_count(
         current,
         request.direction,
-        request.quantity
+        request.quantity,
+        capacity 
     )
 
     return update_bus_occupancy(
