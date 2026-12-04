@@ -4,14 +4,21 @@ Login, passenger and driver pages for the Bus Tracker. Plain HTML, CSS and JavaS
 
 | File | What it is |
 |---|---|
+| `index.html`, `js/passenger.js` | Passenger home: next bus, Quiet / Busy / Full, seats available, wheelchair space, later buses |
+| `driver.html`, `js/driver.js` | Driver dashboard: passengers, capacity alert, reset count, set capacity, sensor status |
 | `login.html`, `js/login.js` | Sign in, then go to the driver or passenger page |
-| `index.html`, `js/passenger.js` (passenger page, the home page) | Quiet / Busy / Full status, places left, wheelchair space, other buses |
-| `driver.html`, `js/driver.js` | Live count, capacity, overcrowding alarm, reset count, set capacity, recent activity |
-| `js/api.js` | All API calls, login redirect and the crowd thresholds in one place |
+| `js/ui.js` | Shared pieces: wheelchair icon, "What the labels mean", Account dialog |
+| `js/api.js` | All API calls, the 401/403 handling and the crowd thresholds, in one place |
 | `css/styles.css` | Shared styles (light passenger theme, dark driver theme) |
-| `dev/mock_server.py` | Fake API for trying the pages without the back end |
+| `dev/mock_server.py` | Fake API for trying the pages without the back end, with an optional login mode |
 
-The pages refresh every 5 seconds. The API they expect is in `../docs/frontend-api-contract.md`.
+The pages refresh every 5 seconds. The API they use is in `../docs/frontend-api-contract.md`.
+
+## Security in the front end
+- Every page has a Content-Security-Policy (own scripts and styles only, requests only to our own server).
+- Server text is shown with `textContent`, never as HTML.
+- Pages go to the login page on a 401 and only follow `?next=` to our own pages.
+- The session cookie is `HttpOnly`, so JavaScript never sees it. No keys or passwords are stored in the front end.
 
 ## Run with the real back end
 
@@ -19,11 +26,12 @@ The pages refresh every 5 seconds. The API they expect is in `../docs/frontend-a
     pip install -r requirements.txt
     uvicorn main:app --reload
 
-Open http://127.0.0.1:8000/ (passenger) or http://127.0.0.1:8000/driver.html (driver). Needs MongoDB running and `backend/.env` (copy `.env.example`).
+Needs MongoDB running and `backend/.env` (copy `.env.example`). The back end must serve `../frontend` (see the API notes).
 
-## Try it without MongoDB
+## Try it without the back end
 
     cd frontend
-    python dev/mock_server.py
+    python dev/mock_server.py            # no login, like the back end today
+    python dev/mock_server.py --auth     # with login (driver / driver-demo, passenger / passenger-demo)
 
-Open http://localhost:8080/ . The mock has the same routes as the real back end.
+Open http://localhost:8080/ . The mock accounts are for testing only.
