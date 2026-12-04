@@ -25,6 +25,14 @@ export class AuthError extends Error {
   }
 }
 
+// Logged in, but not allowed to do this (for example a passenger pressing "Reset count").
+export class ForbiddenError extends Error {
+  constructor(message = 'Not allowed') {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
+
 // ---------------------------------------------------------------- API calls
 // Talks to the FastAPI back end in ../backend (same server, so no CORS needed).
 
@@ -44,6 +52,7 @@ async function request(path, { method = 'GET', body } = {}) {
   }
   const res = await fetch(path, options);
   if (res.status === 401) throw new AuthError();
+  if (res.status === 403) throw new ForbiddenError();
   if (!res.ok) {
     const err = new Error(`Request failed (${res.status})`);
     err.status = res.status;
@@ -70,13 +79,17 @@ export const login = (username, password) =>
   request('/api/login', { method: 'POST', body: { username, password } });
 export const logout = () => request('/api/logout', { method: 'POST' });
 
-// Until the back end has login there is no /api/me (404). Then everyone is a "guest"
-// and the pages open without a sign-in. Once /api/me exists, login is enforced.
+// While the back end has no login there is no /api/me (404). With ALLOW_GUEST on, everyone
+// is then a "guest" and the pages open without signing in. Set ALLOW_GUEST to false for the
+// deployed version, so every page always requires a login.
+export const ALLOW_GUEST = true;
+
 export async function getMe() {
   try {
     return await request('/api/me');
   } catch (err) {
-    if (err.status === 404) return { username: 'guest', role: 'guest' };
+    if (ALLOW_GUEST && err.status === 404) return { username: 'guest', role: 'guest' };
+    if (err.status === 404) throw new AuthError();
     throw err;
   }
 }

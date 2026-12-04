@@ -1,6 +1,6 @@
 import {
   getBuses, resetCount, CAPACITY_EDITABLE, setCapacity, logout, requireLogin, occupancy,
-  STATUS_LABEL, el, showNotice, hideNotice, startPolling, redirectToLogin, goToLogin, AuthError,
+  STATUS_LABEL, el, showNotice, hideNotice, startPolling, redirectToLogin, goToLogin, AuthError, ForbiddenError,
   formatTime, timeAgo,
 } from './api.js';
 
@@ -84,7 +84,9 @@ resetDialog.addEventListener('close', async () => {
     await tick();
   } catch (err) {
     if (err instanceof AuthError) return redirectToLogin();
-    showNotice(notice, 'Reset failed. Try again.');
+    showNotice(notice, err instanceof ForbiddenError
+      ? 'Only the driver can reset the count.'
+      : 'Reset failed. Try again.');
   }
 });
 
@@ -113,7 +115,9 @@ $('capacity-form').addEventListener('submit', async (event) => {
     await tick();
   } catch (err) {
     if (err instanceof AuthError) return redirectToLogin();
-    capError.textContent = 'Could not save. Try again.';
+    capError.textContent = err instanceof ForbiddenError
+      ? 'Only the driver can change the capacity.'
+      : 'Could not save. Try again.';
     capError.hidden = false;
   }
 });
