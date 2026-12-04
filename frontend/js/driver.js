@@ -1,49 +1,38 @@
 import {
-  getBuses, resetCount, CAPACITY_EDITABLE, setCapacity, logout, requireLogin, occupancy,
-  STATUS_LABEL, el, showNotice, hideNotice, startPolling, redirectToLogin, goToLogin, AuthError, ForbiddenError,
-  formatTime, timeAgo,
+  getBuses, resetCount, setCapacity, requireLogin, occupancy, STATUS_LABEL, CAPACITY_EDITABLE,
+  showNotice, hideNotice, startPolling, redirectToLogin, AuthError, ForbiddenError, formatTime,
 } from './api.js';
+import { legend, keepUpdatedLabel, setupAccount } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const notice = $('notice');
 let busId = null;
 let currentCapacity = 0;
 let lastOk = null;
-let lastCount = null;
-const activity = []; // the back end has no events route, so we note count changes ourselves
+let tick = () => {};
 
-function render(bus, events) {
+function render(bus) {
   const o = occupancy(bus);
   currentCapacity = o.capacity;
-  $('bus-title').textContent = `Driver view${bus.name ? ' - ' + bus.name : ''}`;
-  $('route-line').textContent = bus.route ? `Route ${bus.route}` : '';
+
+  $('bus-card').className = `card st-${o.status}`;
+  $('bus-title').textContent = bus.title;
+  $('route-line').textContent = bus.path;
+  $('pill').textContent = STATUS_LABEL[o.status];
   $('count').textContent = o.count;
-  $('capacity').textContent = `of ${o.capacity}`;
-
-  const block = $('status');
-  block.className = `status-block status-${o.status}`;
-  $('bar-fill').className = `bar-fill status-${o.status}`;
+  $('capacity').textContent = o.capacity;
   $('bar-fill').style.width = `${o.pct}%`;
-  $('status-word').textContent = STATUS_LABEL[o.status];
-  $('status-detail').textContent =
-    o.status === 'unknown' ? 'Set a capacity' : o.atCapacity ? 'No places left' : `${o.placesLeft} places left`;
+  $('pct').textContent = `${o.pctRound}% full`;
+  $('seats').textContent = `${o.placesLeft} seats available`;
 
-  $('alarm').hidden = !o.atCapacity;
-  if (!$('alarm').hidden) {
-    $('alarm').textContent = o.over > 0
-      ? `Over capacity by ${o.over} - do not let more passengers board.`
-      : 'Bus is full - do not let more passengers board.';
-  }
+  $('alert').hidden = !o.atCapacity;
+  $('alert-text').textContent = o.over > 0
+    ? `Over capacity by ${o.over}. Wait for passengers to exit before boarding more.`
+    : 'No seats remaining. Wait for passengers to exit before boarding more.';
 
-  const list = $('activity-list');
-  list.replaceChildren();
-  events.forEach((e) => {
-    const isIn = String(e.type).toUpperCase() === 'IN';
-    list.append(el('li', {},
-      el('span', { text: isIn ? 'Passenger boarded' : 'Passenger left' }),
-      el('time', { text: formatTime(e.time), attrs: { datetime: e.time } })));
-  });
-  $('activity-empty').hidden = events.length > 0;
+  $('sensor-motion').textContent = bus.motion ? 'Motion detected' : 'No motion';
+  $('sensor-active').textContent = bus.active ? 'Active' : 'Inactive';
+  $('last-sample').textContent = formatTime(new Date().toISOString());
 }
 
 async function refresh() {
@@ -55,23 +44,13 @@ async function refresh() {
     }
     const bus = buses.find((b) => b.id === busId) || buses[0];
     busId = bus.id;
-    if (lastCount !== null && bus.count !== lastCount) {
-      const diff = bus.count - lastCount;
-      const type = diff > 0 ? 'IN' : 'OUT';
-      for (let i = 0; i < Math.min(Math.abs(diff), 5); i += 1) {
-        activity.unshift({ type, time: new Date().toISOString() });
-      }
-      activity.length = Math.min(activity.length, 5);
-    }
-    lastCount = bus.count;
-    render(bus, activity);
+    render(bus);
     lastOk = Date.now();
     hideNotice(notice);
   } catch (err) {
     if (err instanceof AuthError) return redirectToLogin();
     showNotice(notice, 'Cannot reach the server. The numbers on screen may be out of date.');
   }
-  $('updated').textContent = lastOk ? `Updated ${timeAgo(Date.now() - lastOk)}` : 'No data yet';
 }
 
 // ----- reset
@@ -84,9 +63,7 @@ resetDialog.addEventListener('close', async () => {
     await tick();
   } catch (err) {
     if (err instanceof AuthError) return redirectToLogin();
-    showNotice(notice, err instanceof ForbiddenError
-      ? 'Only the driver can reset the count.'
-      : 'Reset failed. Try again.');
+    showNotice(notice, err instanceof ForbiddenError ? 'Only the driver can reset the count.' : 'Reset failed. Try again.');
   }
 });
 
@@ -94,6 +71,7 @@ resetDialog.addEventListener('close', async () => {
 const capDialog = $('capacity-dialog');
 const capInput = $('capacity-input');
 const capError = $('capacity-error');
+$('capacity-btn').hidden = !CAPACITY_EDITABLE;
 $('capacity-btn').addEventListener('click', () => {
   capInput.value = currentCapacity || '';
   capError.hidden = true;
@@ -101,7 +79,7 @@ $('capacity-btn').addEventListener('click', () => {
   capInput.select();
 });
 $('capacity-form').addEventListener('submit', async (event) => {
-  if (event.submitter && event.submitter.value === 'cancel') return; // dialog closes itself
+  if (event.submitter && event.submitter.value === 'cancel') return; // the dialog closes itself
   event.preventDefault();
   const value = Number(capInput.value);
   if (!Number.isInteger(value) || value < 1 || value > 200) {
@@ -117,24 +95,19 @@ $('capacity-form').addEventListener('submit', async (event) => {
     if (err instanceof AuthError) return redirectToLogin();
     capError.textContent = err instanceof ForbiddenError
       ? 'Only the driver can change the capacity.'
-      : 'Could not save. Try again.';
+      : [404, 405].includes(err.status)
+        ? 'Changing the capacity is not available on the server yet.'
+        : 'Could not save. Try again.';
     capError.hidden = false;
   }
 });
 
-$('logout').addEventListener('click', async () => {
-  try { await logout(); } catch { /* leave anyway */ }
-  goToLogin();
-});
+$('legend').replaceWith(legend());
 
-let tick = () => {};
 requireLogin().then((user) => {
   if (!user) return;
   if (user.role === 'passenger') { location.replace('index.html'); return; }
-  if (user.role === 'guest') $('logout').hidden = true;
-  $('capacity-btn').hidden = !CAPACITY_EDITABLE;
+  setupAccount(user);
+  keepUpdatedLabel($('updated'), () => lastOk);
   tick = startPolling(refresh);
-  setInterval(() => {
-    if (lastOk) $('updated').textContent = `Updated ${timeAgo(Date.now() - lastOk)}`;
-  }, 1000);
 });
