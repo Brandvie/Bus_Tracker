@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>Timetable - DkIT Bus Tracker</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="passenger">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app">
+    <header class="hero">
+      <p class="hero-eyebrow">DkIT Bus Tracker</p>
+      <h1>Shuttle timetable</h1>
+      <p class="hero-sub">Pick a departure to see its stops.</p>
+    </header>
+
+    <main id="main">
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section id="next-card" class="card st-quiet" aria-label="Next departure" hidden></section>
+
+      <div class="section-head"><h2>Departures</h2><span id="dep-count"></span></div>
+      <div id="departures" class="list"></div>
+
+      <section id="route-card" class="card" aria-live="polite" hidden></section>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <a class="tab" id="home-tab" href="index.html">Home</a>
+      <a class="tab" href="timetable.html" aria-current="page">Timetable</a>
+      <a class="tab" href="map.html">Map</a>
+      <button class="tab" id="account-btn" type="button">Account</button>
+    </nav>
+  </div>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Account</h2>
+    <p id="account-name" class="account-name"></p>
+    <p id="account-role"></p>
+    <div class="dialog-actions">
+      <button id="account-close" class="btn" type="button">Close</button>
+      <button id="signout-btn" class="btn btn-primary" type="button">Sign out</button>
+    </div>
+  </dialog>
+  <script type="module" src="js/timetable.js"></script>
+</body>
+</html>

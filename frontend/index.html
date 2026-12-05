@@ -3,32 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>How full is my bus? - DkIT Bus Tracker</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>Check before you board - DkIT Bus Tracker</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body class="theme-light passenger">
+<body class="passenger">
   <a class="skip-link" href="#main">Skip to bus status</a>
-  <header class="topbar">
-    <div>
-      <p class="eyebrow">Bus Tracker</p>
-      <h1 class="passenger-title">How full is my bus?</h1>
+  <div class="app">
+    <header class="hero">
+      <p class="hero-eyebrow">DkIT Bus Tracker</p>
+      <h1 id="greeting">Good morning</h1>
+      <p class="hero-sub">Heading to DkIT? Check before you board.</p>
+    </header>
+
+    <main id="main">
+      <div class="meta-row">
+        <span>Live data</span>
+        <span class="live"><i class="dot"></i> Updates automatically &middot; <span id="updated">loading</span></span>
+      </div>
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <div id="buses" aria-live="polite"></div>
+      <section id="later" hidden aria-label="Later buses">
+        <div class="section-head"><h2>Later buses</h2><span id="later-count"></span></div>
+        <div id="later-list"></div>
+      </section>
+
+      <h2 class="legend-title">What the labels mean</h2>
+      <div id="legend"></div>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <a class="tab" href="index.html" aria-current="page">Home</a>
+      <a class="tab" href="timetable.html">Timetable</a>
+      <a class="tab" href="map.html">Map</a>
+      <button class="tab" id="account-btn" type="button">Account</button>
+    </nav>
+  </div>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Account</h2>
+    <p id="account-name" class="account-name"></p>
+    <p id="account-role"></p>
+    <div class="dialog-actions">
+      <button id="account-close" class="btn" type="button">Close</button>
+      <button id="signout-btn" class="btn btn-primary" type="button">Sign out</button>
     </div>
-    <button id="logout" class="btn btn-small" type="button">Sign out</button>
-  </header>
-
-  <main id="main">
-    <p id="notice" class="notice" role="status" hidden></p>
-    <div id="buses" aria-live="polite"></div>
-    <section class="other-buses" id="other-section" hidden>
-      <h2>Other buses</h2>
-      <ul class="bus-list" id="other-list"></ul>
-    </section>
-  </main>
-
-  <footer class="passenger-footer">
-    <button id="refresh" class="btn btn-block" type="button">Refresh now</button>
-    <p id="updated" class="muted">Waiting for data...</p>
-  </footer>
+  </dialog>
   <script type="module" src="js/passenger.js"></script>
 </body>
 </html>
