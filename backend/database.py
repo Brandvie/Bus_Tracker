@@ -41,10 +41,9 @@ def initialize_database():
                 crowd_status TEXT DEFAULT 'Quiet',
                 motion_detected BOOLEAN DEFAULT 0,
                 active BOOLEAN DEFAULT 1,
-                sensor_id TEXT,
-                sensor_type TEXT,
-                sensor_status TEXT DEFAULT 'Not connected',
-                sensor_last_updated TEXT
+                camera_id TEXT,
+                camera_status TEXT DEFAULT 'Not connected',
+                camera_last_updated TEXT
             )
         """)
 
@@ -61,10 +60,10 @@ def initialize_database():
 
         # Sensor readings
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS sensor_readings (
+            CREATE TABLE IF NOT EXISTS camera_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 bus_id TEXT NOT NULL,
-                sensor_id TEXT,
+                camera_id TEXT,
                 motion_detected BOOLEAN,
                 timestamp TEXT
             )
@@ -97,15 +96,13 @@ def initialize_database():
 
         # Add missing sensor columns to existing databases
         add_missing_columns(cursor, "buses", {
-            "sensor_id": "TEXT",
-            "sensor_type": "TEXT",
-            "sensor_status": "TEXT DEFAULT 'Not connected'",
-            "sensor_last_updated": "TEXT"
+            "camera_id": "TEXT",
+            "camera_status": "TEXT DEFAULT 'Not connected'",
+            "camera_last_updated": "TEXT"
         })
 
-        add_missing_columns(cursor, "sensor_readings", {
-            "sensor_id": "TEXT",
-            "sensor_type": "TEXT",
+        add_missing_columns(cursor, "camera_events", {
+            "camera_id": "TEXT",
             "distances_mm": "TEXT"
         })
 
@@ -243,3 +240,4 @@ def initialize_database():
 
     finally:
         connection.close()
+
