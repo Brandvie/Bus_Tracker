@@ -1,91 +1,93 @@
 import {
-  getBuses, logout, requireLogin, occupancy, STATUS_LABEL, el,
-  showNotice, hideNotice, startPolling, redirectToLogin, goToLogin, AuthError, timeAgo,
+  getBuses, requireLogin, occupancy, STATUS_LABEL, el, showNotice, hideNotice,
+  startPolling, redirectToLogin, AuthError,
 } from './api.js';
+import {
+  wheelchairIcon, wheelchairState, progressBar, legend, greeting, keepUpdatedLabel,
+  setupAccount, DESCRIPTION,
+} from './ui.js';
 
-const busesBox = document.getElementById('buses');
-const otherSection = document.getElementById('other-section');
-const otherList = document.getElementById('other-list');
-const notice = document.getElementById('notice');
-const updated = document.getElementById('updated');
+const $ = (id) => document.getElementById(id);
 let lastOk = null;
 
-function detailText(o) {
-  if (o.status === 'unknown') return 'No capacity set';
-  if (o.atCapacity) return 'No places left';
-  return `${o.placesLeft} places left`;
+function pill(o) {
+  return el('span', { className: 'pill', text: STATUS_LABEL[o.status] });
 }
 
-function busCard(bus) {
+function nextBusCard(bus) {
   const o = occupancy(bus);
-  const head = el('div', { className: 'bus-card-head' },
-    el('h2', { text: `${bus.route ? bus.route + ' - ' : ''}${bus.name || bus.id}` }));
-  if (bus.eta_minutes != null) head.append(el('p', { className: 'eta', text: `${bus.eta_minutes} min` }));
+  const top = el('div', { className: 'card-top' }, el('span', { className: 'kicker', text: 'NEXT BUS TO CAMPUS' }));
+  if (bus.eta_minutes != null) top.append(el('strong', { text: `Arrives in ${bus.eta_minutes} min` }));
 
-  const block = el('div', { className: 'status-block' },
-    el('p', { className: 'status-word', text: STATUS_LABEL[o.status] }),
-    el('p', { className: 'status-detail', text: detailText(o) }));
-
-  const fill = el('div', { className: 'bar-fill' });
-  fill.style.width = `${o.pct}%`;
-  const bar = el('div', { className: 'bar', attrs: { 'aria-hidden': 'true' } }, fill);
-
-  let wheelchair = 'Unknown';
-  if (bus.wheelchair_free === true) wheelchair = 'Space free';
-  if (bus.wheelchair_free === false) wheelchair = 'Space taken';
-
-  const card = el('article', { className: `bus-card status-${o.status}` }, head, block, bar,
-    el('div', { className: 'fact-row' }, el('span', { text: 'Passengers' }),
-      el('strong', { text: `${o.count} of ${o.capacity}` })),
-    el('div', { className: 'fact-row' }, el('span', { text: 'Wheelchair space' }),
-      el('strong', { text: wheelchair })));
+  const wc = wheelchairState(bus);
+  const card = el('article', { className: `card st-${o.status}` }, top,
+    el('h2', { className: 'bus-title', text: bus.title }));
+  if (bus.path) card.append(el('p', { className: 'route-line', text: bus.path }));
+  card.append(
+    el('div', { className: 'status-row' }, pill(o), el('span', { className: 'status-desc', text: DESCRIPTION[o.status] })),
+    el('div', { className: 'count-row' },
+      el('p', { className: 'count-line' }, el('strong', { text: `${o.count}/${o.capacity}` }), el('span', { className: 'muted', text: ' passengers' })),
+      el('strong', { className: 'pct', text: `${o.pctRound}% full` })),
+    progressBar(o),
+    el('p', { className: 'seats', text: `${o.placesLeft} seats available` }),
+    el('div', { className: `wc-box ${wc.cls}` }, wheelchairIcon(),
+      el('div', {}, el('small', { text: 'Wheelchair space' }), el('strong', { text: wc.text }))));
   return card;
 }
 
-function otherRow(bus) {
+function laterBusCard(bus) {
   const o = occupancy(bus);
-  return el('li', { className: `bus-row status-${o.status}` },
-    el('span', { text: `${bus.route ? bus.route + ' - ' : ''}${bus.name || bus.id}` }),
-    el('span', { className: 'pill', text: STATUS_LABEL[o.status] }));
+  const title = el('h3', { className: 'bus-title', text: bus.title });
+  if (bus.eta_minutes != null) title.append(' ', el('small', { text: `in ${bus.eta_minutes} min` }));
+  const wc = wheelchairState(bus);
+
+  const card = el('article', { className: `card later-card st-${o.status}` },
+    el('div', { className: 'card-top' }, title, pill(o)));
+  if (bus.path) card.append(el('p', { className: 'route-line', text: bus.path }));
+  card.append(
+    el('div', { className: 'count-row' },
+      el('p', { className: 'count-line' }, el('strong', { text: `${o.count}/${o.capacity}` }), el('span', { className: 'muted', text: ' passengers' })),
+      el('strong', { className: 'pct', text: `${o.pctRound}% full` })),
+    progressBar(o),
+    el('div', { className: 'card-foot' },
+      el('span', { className: `wc-line ${wc.cls}` }, wheelchairIcon(), el('span', { text: `Wheelchair space: ${wc.text}` })),
+      el('span', { text: o.atCapacity ? 'No seats left' : o.status === 'busy' ? 'Few seats left' : `${o.placesLeft} seats left` })));
+  return card;
 }
 
 function render(buses) {
-  busesBox.replaceChildren();
-  otherList.replaceChildren();
+  const box = $('buses');
+  box.replaceChildren();
+  $('later-list').replaceChildren();
   if (!buses.length) {
-    busesBox.append(el('p', { className: 'empty-state', text: 'No buses are reporting right now.' }));
-    otherSection.hidden = true;
+    box.append(el('p', { className: 'empty-state', text: 'No buses are reporting right now.' }));
+    $('later').hidden = true;
     return;
   }
   const [first, ...rest] = buses;
-  busesBox.append(busCard(first));
-  rest.forEach((b) => otherList.append(otherRow(b)));
-  otherSection.hidden = rest.length === 0;
+  box.append(nextBusCard(first));
+  rest.forEach((b) => $('later-list').append(laterBusCard(b)));
+  $('later').hidden = rest.length === 0;
+  $('later-count').textContent = `${rest.length} upcoming`;
 }
 
 async function refresh() {
   try {
     render(await getBuses());
     lastOk = Date.now();
-    hideNotice(notice);
+    hideNotice($('notice'));
   } catch (err) {
     if (err instanceof AuthError) return redirectToLogin();
-    showNotice(notice, 'Cannot reach the server. Showing the last known data.');
+    showNotice($('notice'), 'Cannot reach the server. Showing the last known data.');
   }
-  updated.textContent = lastOk ? `Updated ${timeAgo(Date.now() - lastOk)}` : 'No data yet';
 }
 
-document.getElementById('logout').addEventListener('click', async () => {
-  try { await logout(); } catch { /* ignore, we leave anyway */ }
-  goToLogin();
-});
+$('greeting').textContent = greeting();
+$('legend').replaceWith(legend());
 
 requireLogin().then((user) => {
   if (!user) return;
-  if (user.role === 'guest') document.getElementById('logout').hidden = true;
-  const tick = startPolling(refresh);
-  document.getElementById('refresh').addEventListener('click', tick);
-  setInterval(() => {
-    if (lastOk) updated.textContent = `Updated ${timeAgo(Date.now() - lastOk)}`;
-  }, 1000);
+  setupAccount(user);
+  keepUpdatedLabel($('updated'), () => lastOk);
+  startPolling(refresh);
 });

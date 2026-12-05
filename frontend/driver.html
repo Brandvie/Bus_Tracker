@@ -3,54 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Driver view - Bus Tracker</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>Driver dashboard - DkIT Bus Tracker</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body class="theme-dark driver">
+<body class="driver">
   <a class="skip-link" href="#main">Skip to passenger count</a>
-  <header class="topbar">
-    <div>
-      <h1 id="bus-title">Driver view</h1>
-      <p id="route-line" class="route-line"></p>
-    </div>
-    <button id="logout" class="btn btn-small" type="button">Sign out</button>
-  </header>
+  <div class="app">
+    <header class="hero">
+      <p class="hero-eyebrow">DkIT Bus Tracker</p>
+      <h1>Driver dashboard</h1>
+      <p class="hero-sub">Your bus. Capacity at a glance.</p>
+    </header>
 
-  <main id="main">
-    <p id="notice" class="notice" role="status" hidden></p>
-    <p id="alarm" class="alarm" role="alert" hidden>Over capacity - do not let more passengers board.</p>
+    <main id="main">
+      <div class="meta-row">
+        <span>Live data</span>
+        <span class="live"><i class="dot"></i> Updates automatically &middot; <span id="updated">loading</span></span>
+      </div>
+      <p id="notice" class="notice" role="status" hidden></p>
 
-    <div class="driver-grid">
-      <section class="count-panel" aria-label="Passenger count">
-        <p class="label">Passengers on board</p>
-        <p id="count" class="count-number">--</p>
-        <p id="capacity" class="count-capacity">of --</p>
-        <div class="driver-actions">
+      <section id="bus-card" class="card st-unknown" aria-label="Your bus">
+        <div class="bus-head">
+          <h2 id="bus-title" class="bus-title">Bus</h2>
+          <span id="pill" class="pill">NO DATA</span>
+        </div>
+        <p id="route-line" class="route-line"></p>
+        <p class="count-big count-row"><span><strong><span id="count">--</span>/<span id="capacity">--</span></strong> <span class="muted">passengers</span></span></p>
+        <div class="bar" aria-hidden="true"><div id="bar-fill" class="bar-fill"></div></div>
+        <div class="card-foot"><span id="pct">--% full</span><span id="seats">-- seats available</span></div>
+
+        <div id="alert" class="alert" role="alert" hidden>
+          <strong>Capacity reached</strong>
+          <p id="alert-text">No seats remaining. Wait for passengers to exit before boarding more.</p>
+        </div>
+
+        <div class="actions">
           <button id="reset-btn" class="btn" type="button">Reset count</button>
           <button id="capacity-btn" class="btn" type="button">Set capacity</button>
         </div>
       </section>
 
-      <section aria-label="Crowd status">
-        <div id="status" class="status-block status-unknown">
-          <p id="status-word" class="status-word">NO DATA</p>
-          <p id="status-detail" class="status-detail">Waiting for the sensors</p>
-        </div>
-        <div class="bar" aria-hidden="true"><div id="bar-fill" class="bar-fill status-unknown"></div></div>
-        <section class="activity">
-          <h2>Recent activity</h2>
-          <ul id="activity-list" class="activity-list"></ul>
-          <p id="activity-empty" class="activity-empty">No activity yet.</p>
-        </section>
+      <section class="card" aria-label="Passenger sensors">
+        <div class="sensor-head"><h3>Passenger sensors</h3><span class="muted">Live</span></div>
+        <dl class="sensor-grid">
+          <div><dt>Camera</dt><dd id="sensor-motion">--</dd></div>
+          <div><dt>Bus status</dt><dd id="sensor-active">--</dd></div>
+        </dl>
+        <p class="sensor-foot">Last camera event <span id="last-sample">--:--:--</span></p>
       </section>
-    </div>
-    <p id="updated" class="muted driver-foot">Waiting for data...</p>
-  </main>
+
+      <section class="card" aria-label="Camera events">
+        <div class="sensor-head"><h3>Recent camera events</h3><span class="muted">Last 10</span></div>
+        <ul id="camera-events" class="events"><li class="muted">No camera events yet.</li></ul>
+      </section>
+
+      <h2 class="legend-title">What the labels mean</h2>
+      <div id="legend"></div>
+      <p class="info-note">Check this dashboard only when parked.</p>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <a class="tab" href="driver.html" aria-current="page">Dashboard</a>
+      <a class="tab" href="timetable.html">Timetable</a>
+      <a class="tab" href="map.html">Map</a>
+      <button class="tab" id="account-btn" type="button">Account</button>
+    </nav>
+  </div>
 
   <dialog id="reset-dialog" aria-labelledby="reset-title">
     <form method="dialog">
       <h2 id="reset-title">Reset count to 0?</h2>
-      <p>Use this at the start of a trip. The recorded in/out events are kept.</p>
+      <p>Use this at the start of a trip.</p>
       <div class="dialog-actions">
         <button class="btn" value="cancel" type="submit">Cancel</button>
         <button id="reset-confirm" class="btn btn-primary" value="ok" type="submit">Reset</button>
@@ -70,6 +94,16 @@
         <button id="capacity-save" class="btn btn-primary" type="submit">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Account</h2>
+    <p id="account-name" class="account-name"></p>
+    <p id="account-role"></p>
+    <div class="dialog-actions">
+      <button id="account-close" class="btn" type="button">Close</button>
+      <button id="signout-btn" class="btn btn-primary" type="button">Sign out</button>
+    </div>
   </dialog>
   <script type="module" src="js/driver.js"></script>
 </body>

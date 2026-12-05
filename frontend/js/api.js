@@ -3,11 +3,21 @@
 
 export const POLL_MS = 5000; // how often the screens refresh themselves
 
-// Crowd levels as a percentage of capacity (same thresholds as the design document).
-//   under 60%  -> Quiet
-//   60% - 90%  -> Busy
-//   over 90%   -> Full
-export const THRESHOLDS = { busy: 60, full: 90 };
+// Crowd levels as a percentage of capacity (as in the prototype's "What the labels mean"):
+//   0 - 49% full   -> Quiet
+//   50 - 99% full  -> Busy
+//   100% (no seats) -> Full
+export const THRESHOLDS = { busy: 50 };
+
+// Short names for the small badges ("Full", "Quiet"), as in the mockups.
+export const STATUS_TITLE = { quiet: 'Quiet', busy: 'Busy', full: 'Full', unknown: 'No data' };
+
+// Route text shown under each bus name (the back end only stores the bus id).
+export const BUS_INFO = {
+  DKIT_BUS_01: { path: 'Dundalk Bus Station \u2192 DkIT Campus' },
+  DKIT_BUS_02: { path: 'Clarke Station \u2192 DkIT Campus' },
+  DKIT_BUS_03: { path: 'Dundalk Town Centre \u2192 DkIT Campus' },
+};
 
 export const STATUS_LABEL = {
   quiet: 'QUIET',
@@ -16,7 +26,7 @@ export const STATUS_LABEL = {
   unknown: 'NO DATA',
 };
 
-const PAGES = ['index.html', 'driver.html'];
+const PAGES = ['index.html', 'driver.html', 'timetable.html', 'map.html'];
 
 export class AuthError extends Error {
   constructor(message = 'Not logged in') {
@@ -25,12 +35,21 @@ export class AuthError extends Error {
   }
 }
 
+// Logged in, but not allowed to do this (for example a passenger pressing "Reset count").
+export class ForbiddenError extends Error {
+  constructor(message = 'Not allowed') {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
+
 // ---------------------------------------------------------------- API calls
 // Talks to the FastAPI back end in ../backend (same server, so no CORS needed).
 
-// The back end has no "set capacity" route yet (capacity is fixed in database.py),
-// so the driver page hides that button. Set to true once the route exists.
-export const CAPACITY_EDITABLE = false;
+// The driver page shows a "Set capacity" button, as in the mockup. The back end has no route
+// for it yet (capacity is fixed in database.py), so the page then says it is not available.
+// Set to false to hide the button.
+export const CAPACITY_EDITABLE = true;
 
 async function request(path, { method = 'GET', body } = {}) {
   const options = {
@@ -44,6 +63,7 @@ async function request(path, { method = 'GET', body } = {}) {
   }
   const res = await fetch(path, options);
   if (res.status === 401) throw new AuthError();
+  if (res.status === 403) throw new ForbiddenError();
   if (!res.ok) {
     const err = new Error(`Request failed (${res.status})`);
     err.status = res.status;
@@ -54,15 +74,19 @@ async function request(path, { method = 'GET', body } = {}) {
 
 // Back end field names -> the names the pages use.
 function normaliseBus(b) {
+  const info = BUS_INFO[b.bus_id] || {};
+  const number = /(\d+)$/.exec(String(b.bus_id));
   return {
     id: b.bus_id,
-    route: b.route || '',
-    name: b.name || String(b.bus_id).replace(/_/g, ' '),
+    title: number ? `Bus ${number[1]}` : String(b.bus_id).replace(/_/g, ' '),
+    path: b.path || info.path || '',
     capacity: b.capacity,
     count: b.current_passengers,
     wheelchair_free: b.wheelchair_free ?? null,
     eta_minutes: b.eta_minutes ?? null,
     motion: Boolean(b.motion_detected),
+    lastCamera: b.camera_last_updated ?? null,
+    active: b.active !== false,
   };
 }
 
@@ -70,18 +94,30 @@ export const login = (username, password) =>
   request('/api/login', { method: 'POST', body: { username, password } });
 export const logout = () => request('/api/logout', { method: 'POST' });
 
-// Until the back end has login there is no /api/me (404). Then everyone is a "guest"
-// and the pages open without a sign-in. Once /api/me exists, login is enforced.
+// While the back end has no login there is no /api/me (404). With ALLOW_GUEST on, everyone
+// is then a "guest" and the pages open without signing in. Set ALLOW_GUEST to false for the
+// deployed version, so every page always requires a login.
+export const ALLOW_GUEST = true;
+
 export async function getMe() {
   try {
     return await request('/api/me');
   } catch (err) {
-    if (err.status === 404) return { username: 'guest', role: 'guest' };
+    if (ALLOW_GUEST && err.status === 404) return { username: 'guest', role: 'guest' };
+    if (err.status === 404) throw new AuthError();
     throw err;
   }
 }
 
 export const getBuses = async () => (await request('/api/buses/')).map(normaliseBus);
+// Timetable, stops, camera events and the map key
+export const getSchedule = async () => (await request('/api/schedule/')).departures;
+export const getNextDeparture = () => request('/api/schedule/next');
+export const getRoute = (id) => request(`/api/schedule/${encodeURIComponent(id)}/route`);
+export const getStops = async () => (await request('/api/locations/stops')).stops;
+export const getCameraEvents = async (busId, limit = 10) =>
+  (await request(`/api/camera/events/${encodeURIComponent(busId)}?limit=${limit}`)).events;
+
 export const resetCount = (id) =>
   request(`/api/occupancy/${encodeURIComponent(id)}/reset`, { method: 'POST' });
 export const setCapacity = (id, capacity) =>
@@ -122,20 +158,20 @@ export async function requireLogin() {
 export function occupancy(bus) {
   const capacity = Number(bus.capacity) || 0;
   const count = Math.max(0, Math.round(Number(bus.count) || 0));
-  const pct = capacity > 0 ? (count / capacity) * 100 : 0;
+  const raw = capacity > 0 ? (count / capacity) * 100 : 0;
+  const atCapacity = capacity > 0 && count >= capacity;
 
   let status = 'unknown';
-  if (capacity > 0) {
-    status = pct < THRESHOLDS.busy ? 'quiet' : pct <= THRESHOLDS.full ? 'busy' : 'full';
-  }
+  if (capacity > 0) status = atCapacity ? 'full' : raw >= THRESHOLDS.busy ? 'busy' : 'quiet';
 
   return {
     count,
     capacity,
-    pct: Math.min(pct, 100),
+    pct: Math.min(raw, 100),
+    pctRound: atCapacity ? 100 : Math.min(Math.floor(raw), 99), // only "100% full" when no seat is left
     placesLeft: Math.max(capacity - count, 0),
     over: Math.max(count - capacity, 0),
-    atCapacity: capacity > 0 && count >= capacity,
+    atCapacity,
     status,
   };
 }

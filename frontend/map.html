@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>Map - DkIT Bus Tracker</title>
+  <link rel="stylesheet" href="js/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="passenger">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app">
+    <header class="hero">
+      <p class="hero-eyebrow">DkIT Bus Tracker</p>
+      <h1>Shuttle map</h1>
+      <p class="hero-sub">Campus stops and the scheduled route. Not the live position of the bus.</p>
+    </header>
+
+    <main id="main">
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <div id="map" class="map" role="region" aria-label="Map of the shuttle stops"></div>
+
+      <section class="card" aria-label="Route">
+        <label class="field-label" for="departure-select">Departure</label>
+        <select id="departure-select" class="input"><option value="">Loading departures...</option></select>
+        <button id="route-btn" class="btn btn-primary btn-block gap-top" type="button">Show route on map</button>
+        <p id="route-info" class="muted gap-top"></p>
+      </section>
+
+      <div class="section-head"><h2>Campus stops</h2><span id="stop-count"></span></div>
+      <section id="stops" class="card" aria-label="Campus stops"></section>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <a class="tab" id="home-tab" href="index.html">Home</a>
+      <a class="tab" href="timetable.html">Timetable</a>
+      <a class="tab" href="map.html" aria-current="page">Map</a>
+      <button class="tab" id="account-btn" type="button">Account</button>
+    </nav>
+  </div>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Account</h2>
+    <p id="account-name" class="account-name"></p>
+    <p id="account-role"></p>
+    <div class="dialog-actions">
+      <button id="account-close" class="btn" type="button">Close</button>
+      <button id="signout-btn" class="btn btn-primary" type="button">Sign out</button>
+    </div>
+  </dialog>
+  <script src="js/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/map.js"></script>
+</body>
+</html>
