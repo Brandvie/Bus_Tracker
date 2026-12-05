@@ -448,71 +448,122 @@
         // BUS OCCUPANCY
         // =====================================
 
-        async function loadBusInformation() {
+        
+async function loadBusInformation() {
 
-            const notice =
-                document.getElementById("notice");
+    const notice = document.getElementById("notice");
 
-            try {
+    try {
 
-                const response = await fetch(
-                    API_URL + "/api/occupancy/" + BUS_ID
-                );
+        const response = await fetch(
+            API_URL + "/api/occupancy/" + BUS_ID
+        );
 
-                if (!response.ok) {
-                    throw new Error(
-                        "Could not retrieve bus information"
-                    );
-                }
-
-                const data = await response.json();
-
-                const passengers =
-                    data.current_passengers ?? 0;
-
-                const capacity =
-                    data.capacity ?? 25;
-
-                const percentage = capacity > 0
-                    ? Math.min(
-                        (passengers / capacity) * 100,
-                        100
-                    )
-                    : 0;
-
-                document.getElementById(
-                    "passenger-count"
-                ).textContent = passengers;
-
-                document.getElementById(
-                    "capacity"
-                ).textContent = capacity;
-
-                document.getElementById(
-                    "crowd-status"
-                ).textContent =
-                    data.crowd_status ?? "Unknown";
-
-                document.getElementById(
-                    "motion-status"
-                ).textContent =
-                    data.motion_detected ? "Yes" : "No";
-
-                document.getElementById(
-                    "progress-bar"
-                ).style.width = percentage + "%";
-
-                notice.textContent =
-                    "Bus information updated successfully.";
-
-            } catch (error) {
-
-                notice.textContent =
-                    "Unable to load bus information.";
-
-                console.error(error);
-            }
+        if (!response.ok) {
+            throw new Error("Could not retrieve bus information");
         }
+
+        const data = await response.json();
+
+        const passengers = data.current_passengers ?? 0;
+        const capacity = data.capacity ?? 25;
+
+        const percentage = capacity > 0
+            ? Math.min((passengers / capacity) * 100, 100)
+            : 0;
+
+        document.getElementById("passenger-count").textContent =
+            passengers;
+
+        document.getElementById("capacity").textContent =
+            capacity;
+
+        document.getElementById("crowd-status").textContent =
+            data.crowd_status ?? "Unknown";
+
+        document.getElementById("progress-bar").style.width =
+            percentage + "%";
+
+        notice.textContent =
+            "Bus information updated successfully.";
+
+    } catch (error) {
+
+        notice.textContent =
+            "Unable to load bus information.";
+
+        console.error(error);
+    }
+}
+
+async function loadCameraEvents() {
+
+    const container = document.getElementById("camera-events");
+    const cameraStatus = document.getElementById("camera-status");
+
+    try {
+
+        const response = await fetch(
+            API_URL + "/api/camera/events/" + BUS_ID
+        );
+
+        if (!response.ok) {
+            throw new Error("Could not retrieve camera events");
+        }
+
+        const data = await response.json();
+
+        container.innerHTML = "";
+
+        if (data.events.length === 0) {
+
+            container.textContent = "No camera events received yet.";
+
+            cameraStatus.textContent = "Waiting for events";
+            cameraStatus.className = "connection";
+
+            return;
+        }
+
+        cameraStatus.textContent = "Events received";
+        cameraStatus.className = "connection connected";
+
+        data.events.forEach(function(event) {
+
+            const item = document.createElement("div");
+            item.className = "stop-item";
+
+            const title = document.createElement("strong");
+
+            const direction = event.direction === "in"
+                ? "Passenger entered"
+                : "Passenger exited";
+
+            title.textContent =
+                direction + " (" + event.quantity + ")";
+
+            const details = document.createElement("p");
+
+            details.textContent =
+                "Camera: " + event.camera_id +
+                " | " + new Date(event.timestamp).toLocaleString();
+
+            item.appendChild(title);
+            item.appendChild(details);
+
+            container.appendChild(item);
+        });
+
+    } catch (error) {
+
+        cameraStatus.textContent = "Unavailable";
+        cameraStatus.className = "connection disconnected";
+
+        container.textContent = "Unable to load camera events.";
+
+        console.error(error);
+    }
+}
 
 
         // =====================================
@@ -1001,16 +1052,18 @@ function addStopMarker(stop) {
         // INITIALISE WEBSITE
         // =====================================
 
-        async function initialisePage() {
+  async function initialisePage() {
 
-            await checkBackend();
+    await checkBackend();
 
-            await checkDatabase();
+    await checkDatabase();
 
-            await loadBusInformation();
+    await loadBusInformation();
 
-            await loadTimetable();
-        }
+    await loadCameraEvents();
+
+    await loadTimetable();
+}
 
 
         initialisePage();
@@ -1018,13 +1071,15 @@ function addStopMarker(stop) {
         // Refresh occupancy and connection information
         setInterval(async function() {
 
-            await checkBackend();
+    await checkBackend();
 
-            await checkDatabase();
+    await checkDatabase();
 
-            await loadBusInformation();
+    await loadBusInformation();
 
-        }, 5000);
+    await loadCameraEvents();
+
+}, 5000);
 
     </script>
 
